@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.conf
+.env
+.env.*
+!.env.example
