@@ -350,6 +350,7 @@ def _cmd_up(config: Path, dry_run: bool = False) -> int:
         or "no [Peer]" in p
         or p.startswith("interface DNS server")
         or p.startswith("full-tunnel config has no DNS server")
+        or p.startswith("full-tunnel config has no IPv6 default route")
     ]
     if fatal:
         print("Refusing to connect, config is incomplete:", file=sys.stderr)

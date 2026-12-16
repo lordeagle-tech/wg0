@@ -15,6 +15,8 @@ configurations.
 - Configure full-tunnel IPv4 and IPv6 routes and DNS for an existing peer.
 - Generate WireGuard private, public, and preshared keys.
 - Set up a WireGuard VPS and generate a laptop client configuration.
+- Configure an optional two-VPS route: laptop to an entry VPS, then through a
+  WireGuard link to a separate internet-exit VPS.
 - Add named phone or computer peers with stable tunnel IPs and optional QR
   codes for the WireGuard mobile app.
 - Check each VPS peer's last successful handshake and traffic counters.
@@ -96,6 +98,59 @@ its received/sent byte counts. `never` means WireGuard has no handshake time
 recorded for that peer. The command reports status only; it does not capture
 handshake packet contents or display keys.
 
+### Route through two VPSs
+
+Use `vps-chain-setup.sh` when the laptop should enter through VPS1 and exit to
+the internet through VPS2. This is separate from the single-VPS setup above.
+The script creates distinct WireGuard keys on each server and stores private
+keys with mode `600`.
+
+Start on VPS1 and follow these steps in order. Never copy a `.key` file between
+servers; exchange only the displayed public keys.
+
+```bash
+# 1. Copy the script to VPS1 and prepare the entry keys.
+scp vps-chain-setup.sh root@VPS1:/root/
+ssh root@VPS1 'bash /root/vps-chain-setup.sh prepare entry'
+```
+
+Record the displayed `wg-link` public key. It is the only VPS1 key needed on
+VPS2; keep both `.key` private-key files on VPS1.
+
+```bash
+# 2. On VPS2, prepare its exit key.
+scp vps-chain-setup.sh root@VPS2:/root/
+ssh root@VPS2 'bash /root/vps-chain-setup.sh prepare exit'
+```
+
+Record the displayed `wg-exit` public key and use it when you return to VPS1.
+On VPS2, configure the exit using VPS1's `wg-link` public key:
+
+```bash
+ssh root@VPS2 'ENTRY_LINK_PUBLIC_KEY="VPS1_WG_LINK_PUBLIC_KEY" \
+  PUBLIC_IFACE=eth0 bash /root/vps-chain-setup.sh configure exit'
+```
+
+Then return to VPS1. Configure the entry using VPS2's `wg-exit` public key and
+public endpoint. Set `PUBLIC_IP` if automatic detection is unavailable:
+
+```bash
+ssh root@VPS1 'EXIT_PUBLIC_KEY="VPS2_WG_EXIT_PUBLIC_KEY" \
+  EXIT_ENDPOINT="VPS2_PUBLIC_IP:51821" PUBLIC_IP="VPS1_PUBLIC_IP" \
+  PUBLIC_IFACE=eth0 OUT_FILE=/root/client1.conf \
+  bash /root/vps-chain-setup.sh configure entry'
+```
+
+Allow UDP `51820` in VPS1's provider firewall and UDP `51821` in VPS2's
+provider firewall. The generated laptop profile is full-tunnel
+(`0.0.0.0/0, ::/0`): while connected, IPv4 traffic and DNS go laptop → VPS1 →
+VPS2, and only VPS2 performs internet NAT. IPv6 is sent into the tunnel but
+intentionally dropped on the VPSs, so it cannot bypass the chain; IPv6 internet
+access is unavailable with this policy. Copy `client1.conf` securely to the
+laptop and use the normal `wg0.py validate` and `wg0.py up` commands. If the
+WireGuard tunnel is disconnected, Windows resumes normal routing; this setup
+does not install a laptop-side kill switch.
+
 ## Windows client
 
 Save the generated `client1.conf` on the laptop, open PowerShell in this
@@ -166,8 +221,10 @@ python wg0.py full-tunnel <config> <vps-ip> [--peer N] [--dns IP[,IP...]] [--dry
 - This coordination only applies to `wg0.py up/down`. It does not intercept
   WireGuard's automatic service startup after a reboot or tunnels toggled
   directly in another app.
-- The VPS must support IPv6 forwarding for IPv6 internet access. If the VPS is
-  IPv4-only, use an IPv4-only client route or IPv6 traffic may not work.
+- The single-VPS installer includes IPv6 routes in client profiles even when
+  the VPS has no IPv6 forwarding, so IPv6 traffic is carried into the tunnel
+  and dropped instead of bypassing it. IPv6 internet access requires VPS-side
+  IPv6 forwarding.
 - There is no kill switch: when WireGuard is disconnected, normal network
   routing resumes.
 - The VPS script's tests mock system commands. Verify the WireGuard handshake,
@@ -186,10 +243,11 @@ Run the VPS script tests from a Bash environment:
 
 ```bash
 bash test_vps_setup.sh
+bash test_vps_chain.sh
 ```
 
-The VPS tests stub Linux commands and check generated configurations, route and
-NAT settings, device allocation, QR output, and handshake status formatting.
+The VPS tests check generated configurations, route and NAT settings, device
+allocation, QR output, and handshake status formatting.
 
 ## Project files
 
@@ -200,8 +258,10 @@ NAT settings, device allocation, QR output, and handshake status formatting.
 | `config_parser.py` | WireGuard config parsing and editing |
 | `keys.py` | X25519 key generation and derivation |
 | `vps-setup.sh` | Linux VPS setup and device provisioning |
+| `vps-chain-setup.sh` | Optional two-VPS chained routing setup |
 | `test_wg0.py` | Python client tests |
 | `test_vps_setup.sh` | VPS setup script tests |
+| `test_vps_chain.sh` | Two-VPS route configuration tests |
 
 ## Creator
 

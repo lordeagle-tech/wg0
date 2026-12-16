@@ -306,6 +306,24 @@ class TestValidation(unittest.TestCase):
         cfg = config_parser.parse_config(conf)
         self.assertFalse(any("full-tunnel config" in p for p in wg0.validate(cfg)))
 
+    def test_refuses_ipv4_only_full_tunnel(self):
+        conf = write_conf(
+            "[Interface]\n"
+            "PrivateKey = key\n"
+            "Address = 10.0.0.2/32\n"
+            "DNS = 10.0.0.1\n"
+            "[Peer]\n"
+            "PublicKey = peer\n"
+            "AllowedIPs = 0.0.0.0/0\n"
+            "Endpoint = 192.0.2.1:51820\n"
+        )
+        cfg = config_parser.parse_config(conf)
+        self.assertTrue(any("no IPv6 default route" in p for p in wg0.validate(cfg)))
+        with mock.patch.object(wg0, "TunnelManager") as manager, \
+             redirect_stdout(io.StringIO()):
+            self.assertEqual(wg0._cmd_up(conf, dry_run=True), 1)
+        manager.assert_not_called()
+
     def test_refuses_dns_server_not_routed_through_tunnel(self):
         conf = write_conf(
             "[Interface]\n"

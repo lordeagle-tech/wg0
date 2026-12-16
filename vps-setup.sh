@@ -213,6 +213,9 @@ build_rules() {
         DOWN="${DOWN}; ip6tables -D FORWARD -i %i -j ACCEPT"
         DOWN="${DOWN}; ip6tables -D FORWARD -o %i -j ACCEPT"
         DOWN="${DOWN}; ip6tables -t nat -D POSTROUTING -o ${IFACE} -j MASQUERADE"
+    else
+        UP="${UP}; ip6tables -I FORWARD 1 -i %i -j DROP"
+        DOWN="${DOWN}; ip6tables -D FORWARD -i %i -j DROP"
     fi
 }
 
@@ -343,7 +346,7 @@ fresh_setup() {
     local server_addr="${WG_SERVER_IP}/${WG_CIDR}"
     local client_addr="${WG_SERVER_IP%.*}.${WG_CLIENT_OCTET}/${WG_CIDR}"
     local peer_allowed="${WG_SERVER_IP%.*}.${WG_CLIENT_OCTET}/32"
-    local client_allowed="0.0.0.0/0"
+    local client_allowed="0.0.0.0/0, ::/0"
 
     if [ "$v6" = "1" ]; then
         local p6="${WG_SERVER_IP6%::*}::"
@@ -435,7 +438,7 @@ add_client() {
     cpub="$(printf '%s' "$cpriv" | wg pubkey)"
     psk="$(wg genpsk)"
     caddr="${base3}.${octet}/${WG_CIDR}"
-    callowed="0.0.0.0/0"
+    callowed="0.0.0.0/0, ::/0"
 
     if grep -qE '^[[:space:]]*Address[[:space:]]*=.*:' "$CONF"; then
         local p6="${WG_SERVER_IP6%::*}::"

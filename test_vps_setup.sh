@@ -56,7 +56,10 @@ wg() {
         *)       : ;;
     esac
 }
-systemctl() { return 0; }
+systemctl() {
+    [ "${1:-}" = "is-active" ] && return 1
+    return 0
+}
 sleep() { :; }
 qrencode() { cat >/dev/null; echo "TEST-QR"; }
 enable_forwarding() { :; }
@@ -74,24 +77,34 @@ check "$WG_CONF" "Address = 10.66.66.1/24"          "server address"
 check "$WG_CONF" "ListenPort = 51820"              "listen port"
 check "$WG_CONF" "MASQUERADE"                      "NAT masquerade rule"
 check "$WG_CONF" "AllowedIPs = 10.66.66.2/32"      "server allows client IP"
+check "$WG_CONF" "ip6tables -I FORWARD 1 -i %i -j DROP" "IPv6 forwarding is blocked on an IPv4-only server"
 if grep -q 'fd42:' "$WG_CONF"; then echo "FAIL no ipv6 expected in v4-only"; fail=1
 else echo "ok   no IPv6 in v4-only setup"; fi
-check "$OUT_FILE" "AllowedIPs = 0.0.0.0/0"         "client full-tunnel (v4)"
+check "$OUT_FILE" "AllowedIPs = 0.0.0.0/0, ::/0"  "client full-tunnel (v4 with IPv6 fail-closed)"
 check "$OUT_FILE" "Endpoint = 203.0.113.9:51820"   "client endpoint"
 check "$OUT_FILE" "DNS = 1.1.1.1, 1.0.0.1"         "client DNS"
 check "$OUT_FILE" "PersistentKeepalive = 25"       "client keepalive"
-if grep -q '::/0' "$OUT_FILE"; then echo "FAIL ::/0 should be absent in v4-only"; fail=1
-else echo "ok   no ::/0 in v4-only client"; fi
+if ! grep -q '::/0' "$OUT_FILE"; then echo "FAIL ::/0 should route IPv6 into v4-only tunnel"; fail=1
+else echo "ok   IPv6 is routed into the v4-only tunnel"; fi
+
+# --- Add a client to an IPv4-only setup ------------------------------------
+echo "== add-client (IPv4-only server) =="
+OUT_FILE="$TMP/phone-v4.conf"
+add_client "phone-v4" >/dev/null 2>&1
+check_rc $? "add_client (IPv4-only server) exits 0"
+check "$OUT_FILE" "AllowedIPs = 0.0.0.0/0, ::/0" "added client routes IPv6 into the tunnel"
+check "$WG_CONF" "AllowedIPs = 10.66.66.3/32" "server accepts only the client's IPv4 address"
 
 # --- Dual-stack fresh setup ------------------------------------------------
 echo "== fresh setup (IPv4 + IPv6) =="
+OUT_FILE="$TMP/client1.conf"
 rm -f "$WG_CONF" "$OUT_FILE"
 FAKE_V6=1
 fresh_setup >/dev/null 2>&1
 check_rc $? "fresh_setup (dual-stack) exits 0"
 check "$WG_CONF" "Address = 10.66.66.1/24, fd42:42:42::1/64" "server dual address"
 check "$WG_CONF" "AllowedIPs = 10.66.66.2/32, fd42:42:42::2/128" "server allows v4+v6"
-check "$OUT_FILE" "AllowedIPs = 0.0.0.0/0, ::/0"    "client full-tunnel (v4+v6)"
+check "$OUT_FILE" "AllowedIPs = 0.0.0.0/0, ::/0"  "client full-tunnel (v4+v6)"
 check "$OUT_FILE" "Address = 10.66.66.2/24, fd42:42:42::2/64" "client dual address"
 
 # --- Add a second client ---------------------------------------------------
